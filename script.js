@@ -23,7 +23,7 @@ const par = n => (n < 0 ? `(${fmt(n)})` : fmt(n));
 const exprOf = (a, op, b) => `${fmt(a)} ${op === '+' ? '+' : '−'} ${par(b)}`;
 const calc = (a, op, b) => (op === '+' ? a + b : a - b);
 const slug = s => String(s).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-const parseNum = s => { const t = String(s).trim().replace(/[−–—]/g, '-'); return /^-?\d+$/.test(t) ? parseInt(t, 10) : NaN; };
+const parseNum = s => { const t = String(s).trim().replace(/[−–—]/g, '-'); return /^[+-]?\d+$/.test(t) ? parseInt(t, 10) : NaN; };
 const load = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
 const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -247,7 +247,7 @@ const BANK = {
     ['Puncak bukit berada 350 m di atas permukaan laut dan dasar lembah 120 m di bawah permukaan laut (−120 m). Berapa beda tinggi puncak bukit dan dasar lembah?', 350, '-', -120, 3, ' m'],
     ['Selisih gol Tim A adalah −7. Setelah pertandingan terakhir (kalah lebih banyak), selisih golnya bertambah dengan −5. Berapa selisih gol Tim A sekarang?', -7, '+', -5, 3, ''],
     ['Lift berada di lantai 12. Lift bergerak −19 lantai menuju area parkir bawah tanah. Di lantai berapa lift berhenti?', 12, '+', -19, 3, ''],
-    ['Cairan P bersuhu −25°C dan cairan Q bersuhu −40°C. Berapa selisih suhu P terhadap Q (suhu P dikurangi suhu Q)? Perkirakan juga: hasilnya di sebelah kiri atau kanan nol?', -25, '-', -40, 3, '°C'],
+    ['Cairan P bersuhu −25°C dan cairan Q bersuhu −40°C. Berapa selisih suhu P terhadap Q (suhu P dikurangi suhu Q)?', -25, '-', -40, 3, '°C'],
   ].map((q, i) => ({ id: 'c' + (i + 1), t: q[0], a: q[1], op: q[2], b: q[3], lv: q[4], u: q[5] })),
 };
 
@@ -341,7 +341,20 @@ const PAIRS = [
 ];
 const rowKey = (a, op, b) => `${a}|${op}|${b}`;
 const Lab = {
-  nl: null, rows: [], hint: 0, cur: null, busy: false,
+  nl: null, rows: [], hint: 0, cur: null, pending: 0, chain: Promise.resolve(),
+  get busy() { return this.pending > 0; },
+  // Semua gerakan roket masuk antrean berurutan: klik cepat tidak lagi dibuang diam-diam.
+  // Bila garis bilangan di-reset (Siapkan/Ulangi/ganti soal), sisa antrean otomatis dibatalkan lewat token.
+  enqueue(fn) {
+    const tok = this.nl.token; this.pending++;
+    const run = async () => {
+      try { if (tok === this.nl.token) await fn(tok); }
+      catch (e) { console.error(e); }
+      finally { this.pending--; }
+    };
+    this.chain = this.chain.then(run);
+    return this.chain;
+  },
   init() {
     this.nl = new NumberLine($('#labCanvas'));
     this.nl.onNote = t => { $('#labNote').textContent = t; };
@@ -375,34 +388,44 @@ const Lab = {
   },
   log(t) { const li = document.createElement('li'); li.textContent = t; const ul = $('#labLog'); ul.prepend(li); },
   ensure() { if (!this.cur) { toast('Tekan “Siapkan Roket” dulu.'); return false; } return true; },
-  async turn() {
-    if (!this.ensure() || this.busy) return; this.busy = true;
-    try { await this.nl.turn(); this.log(`Putar balik → menghadap ${this.nl.face === 1 ? 'kanan (+)' : 'kiri (−)'}`); this.nl.onNote(`Roket kini menghadap ${this.nl.face === 1 ? 'kanan' : 'kiri'}.`); } finally { this.busy = false; }
+  turn() {
+    if (!this.ensure()) return;
+    this.enqueue(async tok => {
+      await this.nl.turn(); if (tok !== this.nl.token) return;
+      this.log(`Putar balik → menghadap ${this.nl.face === 1 ? 'kanan (+)' : 'kiri (−)'}`);
+      this.nl.onNote(`Roket kini menghadap ${this.nl.face === 1 ? 'kanan' : 'kiri'}.`);
+    });
   },
-  async move(dir) {
-    if (!this.ensure() || this.busy) return;
-    const n = Math.max(1, Math.min(30, parseInt($('#labN').value, 10) || 1)); this.busy = true;
-    try {
+  move(dir) {
+    if (!this.ensure()) return;
+    const n = Math.max(1, Math.min(30, parseInt($('#labN').value, 10) || 1));
+    this.enqueue(async tok => {
+      // posisi tujuan dihitung saat giliran berjalan, sehingga klik beruntun menumpuk dengan benar
       const x = this.nl.pos + this.nl.face * dir * n;
-      await this.nl.moveTo(x, { expand: true });
+      await this.nl.moveTo(x, { expand: true }); if (tok !== this.nl.token) return;
       $('#labPos').textContent = fmt(this.nl.pos);
       this.log(`${dir > 0 ? 'Maju' : 'Mundur'} ${n} → posisi ${fmt(this.nl.pos)}`);
       this.nl.onNote(`Roket ${dir > 0 ? 'maju' : 'mundur'} ${n} langkah. Posisi: ${fmt(this.nl.pos)}.`);
-    } finally { this.busy = false; }
+    });
   },
   record() {
     if (!this.ensure()) return;
+    if (this.busy) { toast('Tunggu roket berhenti bergerak dulu, lalu catat.'); return; }
     const { a, op, b } = this.cur, ok = this.nl.pos === calc(a, op, b);
-    if (!ok) { toast('Posisi roket belum tepat. Ingat: tanda “−” → putar balik; bilangan positif → maju, negatif → mundur.', 4200); return; }
+    if (!ok) {
+      const msg = `Belum dicatat: roket berada di ${fmt(this.nl.pos)}, belum tepat untuk ${exprOf(a, op, b)}. Ingat: tanda “−” → putar balik; bilangan positif → maju, negatif → mundur. Gerakkan lagi atau tekan “Ulangi”.`;
+      this.nl.onNote(msg); toast(msg, 5200); return;
+    }
     const key = rowKey(a, op, b), r = { key, a, op, b, hasil: this.nl.pos };
     const i = this.rows.findIndex(x => x.key === key); if (i >= 0) this.rows[i] = r; else this.rows.push(r);
-    this.persist(); this.renderObs(); Explore.render(); toast('Tercatat ✓');
+    this.persist(); this.renderObs(); Explore.render(); Summary.render(); toast('Tercatat ✓');
   },
   async auto() {
-    const q = this.read(); if (!q || this.busy) return;
-    this.busy = true; this.cur = q; this.hint++; this.persist();
-    $('#labExprChip').textContent = `${exprOf(q.a, q.op, q.b)} = ?`;
-    try { await this.nl.play(q.a, q.op, q.b); $('#labPos').textContent = fmt(this.nl.pos); } finally { this.busy = false; }
+    const q = this.read(); if (!q) return;
+    if (this.busy) { toast('Tunggu roket selesai bergerak dulu.'); return; }
+    this.cur = q; this.hint++; this.persist(); this.pending++;
+    $('#labExprChip').textContent = `${exprOf(q.a, q.op, q.b)} = ?`; $('#labLog').innerHTML = '';
+    try { await this.nl.play(q.a, q.op, q.b); $('#labPos').textContent = fmt(this.nl.pos); } finally { this.pending--; }
   },
   renderObs() {
     const html = this.rows.length
@@ -462,7 +485,7 @@ const Hyp = {
   init() {
     $('#btnTestHyp').onclick = () => this.test();
     $('#btnAssist').onclick = () => { this.unlocked = true; this.assisted = true; this.persist(); Explore.render(); toast('Rangkuman dibuka dengan bantuan.'); showTab('summary'); };
-    ['#hyp1', '#hyp2'].forEach(s => $(s).addEventListener('change', () => { this.sync(); this.persist(); Explore.render(); }));
+    ['#hyp1', '#hyp2'].forEach(s => $(s).addEventListener('change', () => { this.sync(); this.persist(); Explore.render(); Summary.render(); }));
   },
   sync() {
     this.v1 = $('#hyp1').value; this.v2 = $('#hyp2').value;
@@ -476,38 +499,64 @@ const Hyp = {
     $('#hypFeedback').hidden = true; $('#btnAssist').hidden = !(this.attempts >= 3 && !this.unlocked);
   },
   persist() { save(K('hyp'), { v1: this.v1, v2: this.v2, attempts: this.attempts, unlocked: this.unlocked, assisted: this.assisted }); },
+  pairsDone() { return PAIRS.filter(p => Lab.has(p.x) && Lab.has(p.y)).length; },
   test() {
     this.sync();
     const fb = $('#hypFeedback'); fb.hidden = false;
     if (!this.v1 || !this.v2) { fb.className = 'feedback bad'; fb.textContent = 'Pilih jawaban untuk kedua kalimat dulu ya.'; return; }
-    const done = PAIRS.filter(p => Lab.has(p.x) && Lab.has(p.y)).length;
+    const done = this.pairsDone();
     this.attempts++;
     const ok1 = this.v1 === 'lawan', ok2 = this.v2 === 'lawan';
     const tip1 = this.v1 === 'sendiri' ? '3 + 5 = 8, sedangkan 3 − 5 = −2. Hasilnya berbeda. Cek lagi di tabelmu.' : '3 + 0 = 3, sedangkan 3 − 5 = −2. Hasilnya berbeda. Cek lagi di tabelmu.';
     const tip2 = this.v2 === 'sendiri' ? '2 + (−4) = −2, sedangkan 2 − (−4) = 6. Hasilnya berbeda. Cek lagi di tabelmu.' : '2 + 0 = 2, sedangkan 2 − (−4) = 6. Hasilnya berbeda. Cek lagi di tabelmu.';
     let msg = `<p>${ok1 ? '✅' : '❌'} <b>3 − 5</b> — ${ok1 ? 'benar! 3 − 5 = 3 + (−5) = −2' : tip1}</p><p>${ok2 ? '✅' : '❌'} <b>2 − (−4)</b> — ${ok2 ? 'benar! 2 − (−4) = 2 + 4 = 6' : tip2}</p>`;
-    if (done < 3) msg += `<p>📌 Catat dulu semua pasangan soal di tabel (baru ${done}/3) supaya jawabanmu ada buktinya.</p>`;
-    const pass = done >= 3 && ok1 && ok2;
+    const pass = done >= PAIRS.length && ok1 && ok2;
+    if (done < PAIRS.length) {
+      msg += `<p>📌 <b>Rangkuman belum terbuka karena tabel pengamatan belum lengkap</b> (baru ${done}/${PAIRS.length} pasangan soal tercatat). Selesaikan kedua soal di setiap pasangan dengan roket, lalu tekan “Catat Posisi Akhir ke Tabel”. Tabel itu adalah buktimu.</p><button class="btn go-pairs" type="button">Ke Tantangan Pasangan Soal ↑</button>`;
+    }
     if (pass) { this.unlocked = true; msg += '<p>🎉 <b>Kamu menemukannya!</b> Mengurangi sama dengan menambah <i>lawannya</i>: lawan 5 adalah −5, dan lawan −4 adalah 4. Rangkuman konsep sudah terbuka.</p><button class="btn primary go-tab" data-go="summary" type="button">Buka Rangkuman →</button>'; }
     fb.className = 'feedback ' + (pass ? 'ok' : 'bad'); fb.innerHTML = msg;
     const g = fb.querySelector('.go-tab'); if (g) g.onclick = () => showTab('summary');
+    const gp = fb.querySelector('.go-pairs'); if (gp) gp.onclick = () => goExplore('cardPairs');
     $('#btnAssist').hidden = !(this.attempts >= 3 && !this.unlocked);
-    this.persist(); Explore.render();
+    this.persist(); Explore.render(); Summary.render();
   },
 };
+
+// Pindah ke tab Eksplorasi dan gulir ke kartu tertentu (dipakai checklist & umpan balik)
+function goExplore(cardId) {
+  showTab('explore');
+  setTimeout(() => { const el = document.getElementById(cardId); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 120);
+}
 
 /* ===================== RANGKUMAN ===================== */
 const Summary = {
   nl: null,
   init() {
+    $('#btnSumGo').onclick = e => goExplore(e.currentTarget.dataset.card || 'cardHyp');
+    $('#btnSumAssist').onclick = () => $('#btnAssist').click();
     $$('.sum-demo').forEach(b => b.onclick = () => {
       if (!this.nl) { this.nl = new NumberLine($('#sumCanvas')); this.nl.onNote = t => { $('#sumNote').textContent = t; }; }
       this.nl.resize(); this.nl.play(+b.dataset.a, b.dataset.op, +b.dataset.b);
     });
   },
+  checklist() {
+    const done = Hyp.pairsDone(), chosen = !!(Hyp.v1 && Hyp.v2);
+    const items = [
+      [done >= PAIRS.length, `Catat hasil semua pasangan soal dengan roket (${done}/${PAIRS.length} pasangan lengkap)`, 'cardPairs'],
+      [chosen, 'Pilih jawaban untuk dua kalimat di “Temukan Aturannya”', 'cardHyp'],
+      [Hyp.attempts > 0, 'Tekan “Periksa Jawabanku”', 'cardHyp'],
+    ];
+    $('#sumChecklist').innerHTML = items.map(it => `<li class="${it[0] ? 'done' : ''}">${it[0] ? '✅' : '⬜'} ${esc(it[1])}</li>`).join('');
+    const next = items.find(it => !it[0]);
+    const btn = $('#btnSumGo'); btn.dataset.card = next ? next[2] : 'cardHyp';
+    btn.textContent = next ? 'Lanjutkan langkah berikutnya →' : 'Kembali ke Eksplorasi';
+    $('#btnSumAssist').hidden = !(Hyp.attempts >= 3 && !Hyp.unlocked);
+  },
   render() {
     const u = Hyp.unlocked;
     $('#sumLocked').hidden = u; $('#sumContent').hidden = !u;
+    if (!u) this.checklist();
     if (u) $('#sumHyp').innerHTML = `<p><b>Dugaan 1:</b> ${esc(Hyp.h1 || '(kosong)')}</p><p><b>Dugaan 2:</b> ${esc(Hyp.h2 || '(kosong)')}</p>${Hyp.assisted ? '<p class="muted">(Dibuka dengan bantuan — coba perbaiki dugaanmu setelah membaca rangkuman.)</p>' : ''}`;
   },
 };
@@ -608,7 +657,7 @@ const Play = {
     $('#btnAgain').onclick = () => this.start(this.s.mode);
     $('#btnHome').onclick = () => this.home();
   },
-  home() { this.s = null; $('#playStart').hidden = false; $('#playGame').hidden = true; $('#playEnd').hidden = true; },
+  home() { clearTimeout(this.fbT); this.s = null; $('#playStart').hidden = false; $('#playGame').hidden = true; $('#playEnd').hidden = true; },
   start(mode) {
     if (!user) { openModal('#loginModal'); return; }
     this.s = { mode, level: 1, streak: 0, n: 0, total: mode === 'kuis' ? CONFIG.QUIZ_LENGTH : CONFIG.PRACTICE_LENGTH, used: new Set(), log: [], correct: 0, hints: 0, t0: Date.now(), q: null, locked: false };
@@ -635,7 +684,7 @@ const Play = {
     return shuffle([c, ...shuffle([...set]).slice(0, 3)]);
   },
   next() {
-    const s = this.s;
+    const s = this.s; clearTimeout(this.fbT);
     if (s.n >= s.total) return this.finish();
     const q = this.pick(); if (!q) return this.finish();
     s.q = q; s.n++; s.used.add(q.id); s.locked = false; s.opts = this.options(q);
@@ -660,9 +709,12 @@ const Play = {
     fb.innerHTML = ok ? `✅ <b>Tepat!</b> Model matematikanya: ${esc(exprOf(q.a, q.op, q.b))} = <b>${esc(fmt(c) + (q.u || ''))}</b>.` : `❌ Belum tepat. Model matematikanya: ${esc(exprOf(q.a, q.op, q.b))}. Perhatikan pembahasan di garis bilangan.`;
     $('#btnNext').hidden = false;
     $('#pgProgress').style.width = (s.n / s.total) * 100 + '%';
-    if (!ok) setTimeout(() => Fb.open(q, v), 650);
+    clearTimeout(this.fbT);
+    // pembahasan hanya dibuka bila siswa masih berada di soal yang sama
+    if (!ok) this.fbT = setTimeout(() => { if (this.s === s && s.q === q) Fb.open(q, v); }, 650);
   },
   finish() {
+    clearTimeout(this.fbT);
     const s = this.s; if (!s) return;
     const total = s.log.length;
     $('#playGame').hidden = true; $('#playEnd').hidden = false;
@@ -701,10 +753,24 @@ const Fb = {
 };
 
 /* ===================== PDF & CSV ===================== */
+// jsPDF dimuat hanya saat dibutuhkan, agar aplikasi tidak macet bila CDN lambat/terblokir
+let _pdfLoad = null;
+function loadJsPdf() {
+  if (window.jspdf && window.jspdf.jsPDF) return Promise.resolve(window.jspdf.jsPDF);
+  if (_pdfLoad) return _pdfLoad;
+  _pdfLoad = new Promise((res, rej) => {
+    const s = document.createElement('script');
+    const t = setTimeout(() => rej(new Error('timeout')), 15000);
+    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+    s.onload = () => { clearTimeout(t); (window.jspdf && window.jspdf.jsPDF) ? res(window.jspdf.jsPDF) : rej(new Error('jspdf')); };
+    s.onerror = () => { clearTimeout(t); rej(new Error('network')); };
+    document.head.appendChild(s);
+  }).catch(e => { _pdfLoad = null; throw e; });
+  return _pdfLoad;
+}
 const pdfSafe = s => String(s ?? '').replace(/[−–—]/g, '-').replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[^\x09\x0A\x20-\x7E\u00A0-\u00FF]/g, '');
-function makeLkpdPdf(p) {
-  const lib = window.jspdf && window.jspdf.jsPDF;
-  if (!lib) { toast('Pustaka PDF belum termuat (cek koneksi internet).'); return; }
+async function makeLkpdPdf(p) {
+  let lib; try { lib = await loadJsPdf(); } catch { toast('Pustaka PDF belum termuat (cek koneksi internet).'); return; }
   const doc = new lib({ unit: 'mm', format: 'a4' }), M = 16, TW = 210 - 2 * M; let y = 18;
   const ensure = h => { if (y + h > 282) { doc.addPage(); y = 18; } };
   const H = (t, sz = 13) => { ensure(10); doc.setFont('helvetica', 'bold'); doc.setFontSize(sz); doc.setTextColor(30, 50, 120); doc.text(pdfSafe(t), M, y); y += 7; doc.setTextColor(0); };
@@ -838,7 +904,7 @@ const Teacher = {
 };
 
 /* ===================== INISIALISASI ===================== */
-document.addEventListener('DOMContentLoaded', () => {
+function startApp() {
   $$('.tab-btn').forEach(b => b.onclick = () => showTab(b.dataset.tab));
   $$('.go-tab').forEach(b => b.onclick = () => showTab(b.dataset.go));
   Lab.init(); Explore.init(); Hyp.init(); Summary.init(); LKPD.init(); Play.init(); Fb.init(); Teacher.init();
@@ -849,11 +915,18 @@ document.addEventListener('DOMContentLoaded', () => {
     if (nama.length < 2 || !kelas) return;
     user = { nama, kelas }; save('mq_user', user); closeModal('#loginModal'); bootUser(); toast(`Halo, ${nama}! 🚀`);
   };
-  $('#btnSwitchUser').onclick = () => { if (user) { $('#inpNama').value = user.nama; $('#inpKelas').value = user.kelas; } openModal('#loginModal'); };
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') { const m = $('#fbModal'); if (m.classList.contains('open')) $('#btnFbClose').click(); } });
+  $('#btnSwitchUser').onclick = () => { if (user) { $('#inpNama').value = user.nama; $('#inpKelas').value = user.kelas; } $('#btnLoginCancel').hidden = !user; openModal('#loginModal'); };
+  $('#btnLoginCancel').onclick = () => closeModal('#loginModal');
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    const m = $('#fbModal'); if (m.classList.contains('open')) { $('#btnFbClose').click(); return; }
+    if (user && $('#loginModal').classList.contains('open')) closeModal('#loginModal');
+  });
   window.addEventListener('online', () => Sync.flush());
 
   bootUser();
   if (!user) openModal('#loginModal');
   Sync.flush();
-});
+}
+// Jalankan segera bila DOM sudah siap (skrip defer), jangan menunggu aset eksternal
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startApp); else startApp();
