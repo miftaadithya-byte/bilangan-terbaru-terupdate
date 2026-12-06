@@ -7,7 +7,8 @@
 <title>MathQuest SMP Kelas VII – Bilangan Bulat</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -41,7 +42,7 @@
     <div id="progressSteps" class="steps" aria-label="Progres eksplorasi"></div>
   </div>
 
-  <div class="card">
+  <div class="card" id="cardLab">
     <h3>1 · Laboratorium Roket</h3>
     <p class="muted">Aturan Roket:</p>
 <ul class="muted">
@@ -81,7 +82,7 @@
     <ul id="labLog" class="log"></ul>
   </div>
 
-  <div class="card">
+  <div class="card" id="cardPairs">
     <h3>2 · Tantangan Pasangan Soal</h3>
     <p class="muted">Kerjakan kedua soal di tiap pasangan dengan roket, lalu catat hasilnya. Perhatikan: apa yang sama? apa yang berbeda?</p>
     <div id="pairList" class="pairs"></div>
@@ -92,7 +93,7 @@
     <button id="btnClearObs" class="btn ghost sm" type="button">Kosongkan tabel</button>
   </div>
 
-  <div class="card">
+  <div class="card" id="cardHyp">
     <h3>3 · Temukan Aturannya</h3>
     <p class="muted">Lihat tabel pengamatanmu, pikirkan 3 pertanyaan ini, lalu pilih jawaban yang hasilnya sama. Tekan 💡 kalau butuh petunjuk.</p>
     <ol id="qList" class="qlist"></ol>
@@ -113,8 +114,12 @@
   <div id="sumLocked" class="card center">
     <div class="big-emoji">🔒</div>
     <h2>Rangkuman masih terkunci</h2>
-    <p class="muted">Temukan polanya dulu di Zona Eksplorasi, tulis hipotesismu, lalu uji. Setelah itu rangkuman konsep terbuka.</p>
-    <button class="btn primary go-tab" data-go="explore" type="button">Kembali ke Eksplorasi</button>
+    <p class="muted">Selesaikan langkah berikut di Zona Eksplorasi. Rangkuman terbuka otomatis setelah semuanya benar.</p>
+    <ul id="sumChecklist" class="checklist"></ul>
+    <div class="controls center">
+      <button id="btnSumGo" class="btn primary" type="button" data-card="cardPairs">Lanjutkan langkah berikutnya →</button>
+      <button id="btnSumAssist" class="btn ghost" type="button" hidden>Buka rangkuman dengan bantuan</button>
+    </div>
   </div>
   <div id="sumContent" hidden>
     <div class="card">
@@ -155,7 +160,7 @@
 
     <div class="lkpd-panel active" id="lkpd-p0">
       <h3>Observation (Pengamatan)</h3>
-      <div class="table-wrap"><table class="tbl"><thead><tr><th>Soal</th><th>Hasil</th></tr></thead><tbody id="lkpd ObsBody"></tbody></table></div>
+      <div class="table-wrap"><table class="tbl"><thead><tr><th>Soal</th><th>Hasil</th></tr></thead><tbody id="lkpdObsBody"></tbody></table></div>
       <label class="field">Bandingkan hasil tiap pasangan soal pada tabel. Apa yang kamu perhatikan?<textarea data-lkpd="o1" rows="3"></textarea></label>
       <label class="field">Saat roket mengerjakan tanda “−”, apa yang kamu lakukan pada arah hadap roket? Jelaskan dengan kata-katamu.<textarea data-lkpd="o2" rows="3"></textarea></label>
       <label class="field">Pertanyaan atau kejanggalan yang kamu temukan (opsional)<textarea data-lkpd="o3" rows="2"></textarea></label>
@@ -195,7 +200,7 @@
       <button id="btnSubmitLkpd" class="btn primary" type="button">📤 Kumpulkan LKPD</button>
       <button id="btnPdfMine" class="btn ghost" type="button">⬇ Unduh PDF</button>
     </div>
-    <p id="lkpd Status" class="note" aria-live="polite"></p>
+    <p id="lkpdStatus" class="note" aria-live="polite"></p>
   </div>
 </section>
 
@@ -294,6 +299,7 @@
     <label class="field">Kelas<input id="inpKelas" type="text" list="kelasList" maxlength="20" placeholder="contoh: VII-A" required></label>
     <datalist id="kelasList"><option>VII-A</option><option>VII-B</option><option>VII-C</option><option>VII-D</option><option>VII-E</option><option>VII-F</option><option>VII-G</option><option>VII-H</option></datalist>
     <button class="btn primary block" type="submit">Mulai Misi 🚀</button>
+    <button id="btnLoginCancel" class="btn ghost block" type="button" hidden>Batal</button>
   </form>
 </div>
 
@@ -315,7 +321,6 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
 <script src="script.js" defer></script>
 </body>
 </html>
