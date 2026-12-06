@@ -93,6 +93,12 @@ label.inline input{width:70px;margin:0;text-align:center}
 .log{list-style:none;font-size:.8rem;color:var(--mut);max-height:110px;overflow:auto;margin-top:.4rem}
 .log li{padding:.1rem 0;border-bottom:1px dashed #22305f}
 
+/* Checklist rangkuman terkunci */
+.checklist{list-style:none;display:inline-block;text-align:left;margin:.6rem 0 .4rem;max-width:100%}
+.checklist li{padding:.35rem .7rem;margin:.3rem 0;background:#0e1530;border:1px solid var(--line);border-radius:10px;font-size:.92rem}
+.checklist li.done{border-color:#14805f;color:#b8ffe6}
+.go-pairs{margin-top:.2rem}
+
 /* Steps / progress */
 .steps{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.6rem}
 .step-chip{font-size:.8rem;padding:.3rem .7rem;border-radius:999px;background:#0e1530;border:1px solid var(--line);color:var(--mut)}
